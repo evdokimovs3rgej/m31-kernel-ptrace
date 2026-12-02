@@ -21,17 +21,28 @@ jobs:
           import pathlib, sys
           p = pathlib.Path("kernel/signal.c")
           s = p.read_text()
-          if "cgroup_leave_frozen(true);" in s:
-              print("already patched"); sys.exit(0)
-          i = s.find("freezable_schedule()")
-          assert i > 0, "anchor not found"
           nl = chr(10)
-          ls = s.rfind(nl, 0, i) + 1
-          j = s.find(nl, i) + 1
-          p.write_text(s[:j] + s[ls:i] + "cgroup_leave_frozen(true);" + nl + s[j:])
-          print("patched")
+          i = s.find("freezable_schedule();")
+          hit = -1
+          while i >= 0:
+              ls = s.rfind(nl, 0, i) + 1
+              prev = s[s.rfind(nl, 0, ls - 1) + 1:ls]
+              if "cgroup_enter_frozen" in prev:
+                  hit = i
+                  break
+              i = s.find("freezable_schedule();", i + 1)
+          if hit < 0:
+              sys.exit("anchor not found")
+          ls = s.rfind(nl, 0, hit) + 1
+          j = s.find(nl, hit) + 1
+          ins = s[ls:hit] + "cgroup_leave_frozen(true);" + nl
+          if s[j:j + len(ins)] == ins:
+              print("already patched")
+          else:
+              p.write_text(s[:j] + ins + s[j:])
+              print("patched")
           PY
-          grep -n -A2 freezable_schedule kernel/signal.c
+          grep -n -A2 "cgroup_leave_frozen" kernel/signal.c
       - name: Build
         run: cd k && python3 build_kernel.py --target m31
       - name: Upload
